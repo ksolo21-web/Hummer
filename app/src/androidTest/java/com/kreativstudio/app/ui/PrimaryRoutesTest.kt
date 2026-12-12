@@ -61,11 +61,9 @@ class PrimaryRoutesTest {
         composeRule.waitUntilAtLeastOneExists(hasText("Create canvas"), timeoutMillis = 10_000)
         composeRule.onNodeWithText("Create canvas").performClick()
         composeRule.waitUntilAtLeastOneExists(
-            hasContentDescription("Back to Atelier"),
+            hasContentDescription("Studio menu"),
             timeoutMillis = 20_000,
         )
-        composeRule.waitUntilAtLeastOneExists(hasContentDescription("Pencil"), timeoutMillis = 10_000)
-        composeRule.waitUntilAtLeastOneExists(hasContentDescription("Pen"), timeoutMillis = 10_000)
         composeRule.waitUntilAtLeastOneExists(hasContentDescription("Select / Move"), timeoutMillis = 10_000)
         composeRule.onNodeWithContentDescription("Select / Move").performClick()
         composeRule.waitUntilAtLeastOneExists(hasText("Select / Move"), timeoutMillis = 10_000)

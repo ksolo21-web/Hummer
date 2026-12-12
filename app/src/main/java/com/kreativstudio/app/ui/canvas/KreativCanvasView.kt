@@ -47,13 +47,14 @@ class KreativCanvasView @JvmOverloads constructor(
     var brushOpacity: Float = 1f
     var stabilization: Float = .25f
     var symmetryEnabled: Boolean = false
+    var rulerAngle: Int? = null
     var perspectiveGridEnabled: Boolean = false
     var palmRejectionEnabled: Boolean = true
     var shapeSnapEnabled: Boolean = true
     var replayProgress: Float = 1f
     var onElementsFinished: (List<CanvasElement>) -> Unit = {}
     var onEraseGesture: (List<StrokePoint>, Float) -> Unit = { _, _ -> }
-    var onFillRequested: (Long) -> Unit = {}
+    var onFillRequested: (StrokePoint) -> Unit = {}
     var onTextPlacementRequested: (StrokePoint) -> Unit = {}
     var onElementTransformed: (CanvasElement) -> Unit = {}
     var onInputStatus: (String) -> Unit = {}
@@ -63,10 +64,12 @@ class KreativCanvasView @JvmOverloads constructor(
     private val pageCorners = FloatArray(8)
     private val pageShadowBounds = RectF()
     private val currentPoints = mutableListOf<StrokePoint>()
-    private val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var surround: Int
+        get() = outsidePaint.color
+        set(value) { outsidePaint.color = value }
     private val outsidePaint = Paint().apply { color = Color.rgb(18, 14, 24) }
     private val pageShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(96, 0, 0, 0)
+        color = Color.argb(25, 0, 0, 0)
         style = Paint.Style.FILL
     }
     private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -147,10 +150,10 @@ class KreativCanvasView @JvmOverloads constructor(
         pageCorners[7] = p.heightPx.toFloat()
         transform.mapPoints(pageCorners)
         pageShadowBounds.set(
-            minOf(pageCorners[0], pageCorners[2], pageCorners[4], pageCorners[6]) - 10f,
+            minOf(pageCorners[0], pageCorners[2], pageCorners[4], pageCorners[6]) - 2f,
             minOf(pageCorners[1], pageCorners[3], pageCorners[5], pageCorners[7]) + 8f,
-            maxOf(pageCorners[0], pageCorners[2], pageCorners[4], pageCorners[6]) + 10f,
-            maxOf(pageCorners[1], pageCorners[3], pageCorners[5], pageCorners[7]) + 24f,
+            maxOf(pageCorners[0], pageCorners[2], pageCorners[4], pageCorners[6]) + 2f,
+            maxOf(pageCorners[1], pageCorners[3], pageCorners[5], pageCorners[7]) + 4f,
         )
         canvas.drawRoundRect(
             pageShadowBounds,
@@ -163,20 +166,29 @@ class KreativCanvasView @JvmOverloads constructor(
         canvas.concat(transform)
         canvas.clipRect(0f, 0f, p.widthPx.toFloat(), p.heightPx.toFloat())
         canvas.drawColor(p.backgroundArgb.toInt())
+        val count = (p.elements.size * replayProgress.coerceIn(0f, 1f)).toInt()
+        val preview = if (currentPoints.isNotEmpty() && activeTool !in setOf(ToolType.SELECT, ToolType.TEXT, ToolType.FILL, ToolType.SMUDGE)) preview(p) else null
+        Artwork.layers(canvas, p, count, selectionPreview, preview)
         if (perspectiveGridEnabled) drawPerspectiveGrid(canvas, p)
         if (symmetryEnabled) drawSymmetryGuide(canvas, p)
-
-        val visibleLayers = p.layers.filter { it.isVisible }.associateBy { it.id }
-        val count = (p.elements.size * replayProgress.coerceIn(0f, 1f)).toInt()
-        p.elements.take(count).forEach { element ->
-            val layer = visibleLayers[element.layerId] ?: return@forEach
-            val rendered = selectionPreview?.takeIf { it.id == element.id } ?: element
-            drawElement(canvas, rendered, layer.opacity)
+        rulerAngle?.let { angle ->
+            val x = currentPoints.firstOrNull()?.x ?: p.widthPx/2f
+            val y = currentPoints.firstOrNull()?.y ?: p.heightPx/2f
+            val reach=(p.widthPx+p.heightPx).toFloat()
+            canvas.save()
+            canvas.rotate(angle.toFloat(),x,y)
+            guidePaint.strokeWidth=1.5f/currentScale()
+            canvas.drawLine(x-reach,y,x+reach,y,guidePaint)
+            for (i in -50..50) {
+                val tick=x+i*reach/50f
+                canvas.drawLine(tick,y,tick,y+(if(i%5==0) 12f else 6f)/currentScale(),guidePaint)
+            }
+            guidePaint.strokeWidth=1f
+            canvas.restore()
         }
-        if (currentPoints.isNotEmpty() && activeTool != ToolType.SELECT) drawPreview(canvas, p)
         if (activeTool == ToolType.SELECT) {
             val selected = selectionPreview ?: p.elements.firstOrNull { it.id == selectedElementId }
-            if (selected != null && visibleLayers.containsKey(selected.layerId)) drawSelection(canvas, selected)
+            if (selected != null && p.layers.any { it.id == selected.layerId && it.isVisible }) drawSelection(canvas, selected)
         }
         canvas.restore()
 
@@ -218,12 +230,21 @@ class KreativCanvasView @JvmOverloads constructor(
                     lastTouchY = y
                     invalidate()
                 }
-                MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> transforming = false
+                MotionEvent.ACTION_POINTER_UP -> transforming = true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> transforming = false
             }
             return true
         }
 
-        if (transforming || scaleDetector.isInProgress) return true
+        if (transforming || scaleDetector.isInProgress) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                transforming = false
+                clearSelection()
+                stylusDown = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 stylusDown = isStylus
@@ -231,7 +252,7 @@ class KreativCanvasView @JvmOverloads constructor(
                 requestFocus()
                 currentPoints.clear()
                 if (activeTool == ToolType.FILL) {
-                    onFillRequested(activeColorArgb)
+                    // Wait for lift so a pinch cannot fill the canvas.
                     return true
                 }
                 if (activeTool == ToolType.SELECT) {
@@ -251,6 +272,7 @@ class KreativCanvasView @JvmOverloads constructor(
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
+                if (activeTool == ToolType.FILL) return true
                 if (activeTool == ToolType.SELECT) {
                     updateSelection(event)
                 } else {
@@ -260,7 +282,9 @@ class KreativCanvasView @JvmOverloads constructor(
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
-                if (activeTool == ToolType.SELECT) {
+                if (activeTool == ToolType.FILL) {
+                    onFillRequested(eventCanvasPoint(event))
+                } else if (activeTool == ToolType.SELECT) {
                     finishSelection(event)
                 } else {
                     addMotionPoint(event, 0)
@@ -348,9 +372,16 @@ class KreativCanvasView @JvmOverloads constructor(
         val smooth = (1f - stabilization.coerceIn(0f, .95f) * .82f).coerceAtLeast(.08f)
         val sx = if (last == null || isShapeTool(activeTool)) x else last.x + (x - last.x) * smooth
         val sy = if (last == null || isShapeTool(activeTool)) y else last.y + (y - last.y) * smooth
+        val anchor=currentPoints.firstOrNull()
+        val radians=rulerAngle?.let { Math.toRadians(it.toDouble()) }
+        val constrain=anchor!=null && radians!=null && activeTool !in setOf(ToolType.TEXT,ToolType.FILL) &&
+            (!isShapeTool(activeTool) || activeTool == ToolType.LINE)
+        val u=cos(radians ?: 0.0).toFloat()
+        val v=sin(radians ?: 0.0).toFloat()
+        val distance=if(anchor==null) 0f else (sx-anchor.x)*u+(sy-anchor.y)*v
         val point = StrokePoint(
-            x = sx,
-            y = sy,
+            x = if(constrain) requireNotNull(anchor).x+distance*u else sx,
+            y = if(constrain) requireNotNull(anchor).y+distance*v else sy,
             pressure = pressure.coerceIn(.08f, 1.5f),
             tilt = tilt,
             orientation = orientation,
@@ -442,7 +473,7 @@ class KreativCanvasView @JvmOverloads constructor(
         )
         selectionOriginal = null
         selectionAnchor = null
-        selectionPreview = updated
+        selectionPreview = null
         invalidate()
     }
 
@@ -469,11 +500,11 @@ class KreativCanvasView @JvmOverloads constructor(
 
     private fun findElementAt(point: StrokePoint): CanvasElement? {
         val p = project ?: return null
-        val visibleLayers = p.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+        val layers = p.layers.asReversed().filter { it.isVisible && !it.isLocked }
         val padding = (38f / currentScale()).coerceAtLeast(8f)
-        return p.elements.asReversed().firstOrNull { element ->
-            element.layerId in visibleLayers && elementBounds(element).apply { inset(-padding, -padding) }.contains(point.x, point.y)
-        }
+        return layers.firstNotNullOfOrNull { layer -> p.elements.asReversed().firstOrNull { element ->
+            element.layerId == layer.id && element.tool != ToolType.ERASER && elementBounds(element).apply { inset(-padding, -padding) }.contains(point.x, point.y)
+        } }
     }
 
     private fun elementBounds(element: CanvasElement): RectF {
@@ -523,7 +554,7 @@ class KreativCanvasView @JvmOverloads constructor(
     }
 
     private fun snappedShapePoints(source: List<StrokePoint>): List<StrokePoint> {
-        if (source.size < 2 || !shapeSnapEnabled || activeTool !in setOf(ToolType.LINE, ToolType.ARROW)) return source
+        if (source.size < 2 || (rulerAngle != null && activeTool == ToolType.LINE) || !shapeSnapEnabled || activeTool !in setOf(ToolType.LINE, ToolType.ARROW)) return source
         val a = source.first()
         val b = source.last()
         val dx = b.x - a.x
@@ -534,8 +565,7 @@ class KreativCanvasView @JvmOverloads constructor(
         return listOf(a, b.copy(x = a.x + cos(angle).toFloat() * length, y = a.y + sin(angle).toFloat() * length))
     }
 
-    private fun drawPreview(canvas: Canvas, p: KreativProject) {
-        val preview = CanvasElement(
+    private fun preview(p: KreativProject) = CanvasElement(
             layerId = p.activeLayerId,
             tool = activeTool,
             points = if (isShapeTool(activeTool)) snappedShapePoints(currentPoints) else currentPoints,
@@ -544,141 +574,7 @@ class KreativCanvasView @JvmOverloads constructor(
             opacity = brushOpacity,
             stabilization = stabilization,
         )
-        drawElement(canvas, preview, 1f)
-    }
 
-    private fun drawElement(canvas: Canvas, element: CanvasElement, layerOpacity: Float) {
-        if (element.points.isEmpty()) return
-        val paint = previewPaint.apply {
-            reset()
-            isAntiAlias = true
-            color = element.colorArgb.toInt()
-            alpha = (255f * element.opacity * layerOpacity).toInt().coerceIn(0, 255)
-            strokeWidth = element.width
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            style = Paint.Style.STROKE
-        }
-        when (element.tool) {
-            ToolType.WATERCOLOR -> paint.alpha = (paint.alpha * .42f).toInt()
-            ToolType.MARKER -> paint.alpha = (paint.alpha * .7f).toInt()
-            ToolType.CHARCOAL -> paint.alpha = (paint.alpha * .78f).toInt()
-            ToolType.SMUDGE -> paint.alpha = (paint.alpha * .18f).toInt()
-            else -> Unit
-        }
-        val a = element.points.first()
-        val b = element.points.last()
-        when (element.tool) {
-            ToolType.LINE, ToolType.ARROW -> {
-                canvas.drawLine(a.x, a.y, b.x, b.y, paint)
-                if (element.tool == ToolType.ARROW) drawArrowHead(canvas, a, b, paint)
-            }
-            ToolType.RECTANGLE -> canvas.drawRect(normalizedRect(a, b), paint)
-            ToolType.ELLIPSE -> canvas.drawOval(normalizedRect(a, b), paint)
-            ToolType.TRIANGLE -> {
-                val rect = normalizedRect(a, b)
-                val path = Path().apply {
-                    moveTo(rect.centerX(), rect.top)
-                    lineTo(rect.right, rect.bottom)
-                    lineTo(rect.left, rect.bottom)
-                    close()
-                }
-                canvas.drawPath(path, paint)
-            }
-            ToolType.POLYGON -> drawRegularPolygon(canvas, normalizedRect(a, b), 6, paint)
-            ToolType.STAR -> drawStar(canvas, normalizedRect(a, b), paint)
-            ToolType.ARC -> canvas.drawArc(normalizedRect(a, b), 200f, 300f, false, paint)
-            ToolType.TEXT -> {
-                paint.style = Paint.Style.FILL
-                paint.textSize = element.width.coerceAtLeast(12f)
-                paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
-                val lineHeight = paint.fontSpacing
-                (element.text ?: "").lineSequence().forEachIndexed { index, line ->
-                    canvas.drawText(line, a.x, a.y + lineHeight * index, paint)
-                }
-            }
-            ToolType.WATERCOLOR -> drawWatercolor(canvas, element, paint)
-            ToolType.CHARCOAL -> drawCharcoal(canvas, element, paint)
-            else -> drawVariableStroke(canvas, element, paint)
-        }
-    }
-
-    private fun drawVariableStroke(canvas: Canvas, element: CanvasElement, paint: Paint) {
-        if (element.points.size == 1) {
-            paint.style = Paint.Style.FILL
-            canvas.drawCircle(element.points[0].x, element.points[0].y, element.width / 2f, paint)
-            return
-        }
-        for (i in 1 until element.points.size) {
-            val a = element.points[i - 1]
-            val b = element.points[i]
-            val pressure = ((a.pressure + b.pressure) / 2f).coerceIn(.12f, 1.5f)
-            val tiltBoost = 1f + ((a.tilt + b.tilt) / 2f).coerceIn(0f, 1.4f) *
-                if (element.tool == ToolType.PENCIL) 1.4f else .35f
-            paint.strokeWidth = element.width * pressure * tiltBoost
-            canvas.drawLine(a.x, a.y, b.x, b.y, paint)
-        }
-    }
-
-    private fun drawWatercolor(canvas: Canvas, element: CanvasElement, paint: Paint) {
-        val originalAlpha = paint.alpha
-        val originalWidth = element.width
-        repeat(3) { pass ->
-            paint.alpha = (originalAlpha * (0.52f - pass * .11f)).toInt().coerceAtLeast(8)
-            paint.strokeWidth = originalWidth * (1f + pass * .22f)
-            drawVariableStroke(canvas, element.copy(width = paint.strokeWidth), paint)
-        }
-    }
-
-    private fun drawCharcoal(canvas: Canvas, element: CanvasElement, paint: Paint) {
-        drawVariableStroke(canvas, element, paint)
-        paint.alpha = (paint.alpha * .35f).toInt()
-        paint.strokeWidth = (element.width * .18f).coerceAtLeast(1f)
-        element.points.forEachIndexed { index, point ->
-            val jitter = sin(index * 1.73).toFloat() * element.width * .32f
-            canvas.drawPoint(point.x + jitter, point.y - jitter * .4f, paint)
-        }
-    }
-
-    private fun drawRegularPolygon(canvas: Canvas, rect: RectF, sides: Int, paint: Paint) {
-        if (rect.width() <= 0f || rect.height() <= 0f || sides < 3) return
-        val path = Path()
-        val radiusX = rect.width() / 2f
-        val radiusY = rect.height() / 2f
-        repeat(sides) { index ->
-            val angle = -PI / 2.0 + 2.0 * PI * index / sides
-            val x = rect.centerX() + cos(angle).toFloat() * radiusX
-            val y = rect.centerY() + sin(angle).toFloat() * radiusY
-            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        canvas.drawPath(path, paint)
-    }
-
-    private fun drawStar(canvas: Canvas, rect: RectF, paint: Paint) {
-        if (rect.width() <= 0f || rect.height() <= 0f) return
-        val path = Path()
-        val outerX = rect.width() / 2f
-        val outerY = rect.height() / 2f
-        repeat(10) { index ->
-            val radiusScale = if (index % 2 == 0) 1f else .43f
-            val angle = -PI / 2.0 + PI * index / 5.0
-            val x = rect.centerX() + cos(angle).toFloat() * outerX * radiusScale
-            val y = rect.centerY() + sin(angle).toFloat() * outerY * radiusScale
-            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        canvas.drawPath(path, paint)
-    }
-
-    private fun drawArrowHead(canvas: Canvas, a: StrokePoint, b: StrokePoint, paint: Paint) {
-        val angle = atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble())
-        val size = (paint.strokeWidth * 4f).coerceAtLeast(18f)
-        val left = angle + PI * .82
-        val right = angle - PI * .82
-        canvas.drawLine(b.x, b.y, b.x + cos(left).toFloat() * size, b.y + sin(left).toFloat() * size, paint)
-        canvas.drawLine(b.x, b.y, b.x + cos(right).toFloat() * size, b.y + sin(right).toFloat() * size, paint)
-    }
 
     private fun drawPerspectiveGrid(canvas: Canvas, p: KreativProject) {
         val horizon = p.heightPx * .42f
@@ -735,7 +631,7 @@ class KreativCanvasView @JvmOverloads constructor(
         val base = min(
             width.toFloat() / p.widthPx.coerceAtLeast(1),
             height.toFloat() / p.heightPx.coerceAtLeast(1),
-        ) * .9f
+        )
         return base * zoom
     }
 

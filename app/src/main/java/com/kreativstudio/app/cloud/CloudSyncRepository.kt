@@ -40,19 +40,29 @@ class CloudSyncRepository(
         val cloudAttachments = project.attachments.map { attachment ->
             backupAttachment(storage, userId, project.id, attachment)
         }
+        val revision = java.util.UUID.randomUUID().toString()
         val cloudCopy = project.copy(
+            cloudRevision = revision,
             attachments = cloudAttachments,
             syncState = SyncState.SYNCED,
             updatedAt = System.currentTimeMillis(),
         )
         val bytes = json.encodeToString(cloudCopy).encodeToByteArray()
-        val storagePath = "users/$userId/kreativStudio/projects/${project.id}.kreativ.json"
+        require(bytes.size <= MAX_PROJECT_BYTES) { "Project exceeds the cloud restore limit. Export a local copy." }
+        // A failed compare-and-set must never replace the artwork behind the current pointer.
+        val storagePath = "users/$userId/kreativStudio/projects/${project.id}/$revision.kreativ.json"
         storage.reference.child(storagePath).putBytes(bytes).await()
-        FirebaseFirestore.getInstance()
-            .collection("users").document(userId)
+        val db = FirebaseFirestore.getInstance()
+        val ref = db.collection("users").document(userId)
             .collection(KREATIV_PROJECTS_COLLECTION).document(project.id)
-            .set(
-                mapOf(
+        db.runTransaction { transaction ->
+            val previous = transaction.get(ref)
+            val current = previous.getString("revision") ?: previous.getLong("updatedAt")?.toString()
+            check(!previous.exists() || (project.cloudRevision != null && current == project.cloudRevision)) {
+                "A different cloud version exists. Keep this version by duplicating the project in Gallery, then restore."
+            }
+            transaction.set(ref, mapOf(
+                    "revision" to revision,
                     "title" to project.title,
                     "updatedAt" to cloudCopy.updatedAt,
                     "widthPx" to project.widthPx,
@@ -60,10 +70,11 @@ class CloudSyncRepository(
                     "storagePath" to storagePath,
                     "lessonId" to project.lessonId,
                     "attachmentCount" to project.attachments.size,
-                    "schemaVersion" to 2,
-                )
-            ).await()
-        project.copy(syncState = SyncState.SYNCED, updatedAt = cloudCopy.updatedAt)
+                    "schemaVersion" to 3,
+                ))
+            true
+        }.await()
+        project.copy(syncState = SyncState.SYNCED, updatedAt = cloudCopy.updatedAt, cloudRevision = revision)
     }
 
     suspend fun restoreProjects(): Result<List<KreativProject>> = cloudOperation {
@@ -86,6 +97,7 @@ class CloudSyncRepository(
                     restoreAttachment(storage, cloudProject.id, attachment)
                 }
                 cloudProject.copy(
+                    cloudRevision = document.getString("revision") ?: document.getLong("updatedAt")?.toString(),
                     attachments = restoredAttachments,
                     syncState = SyncState.SYNCED,
                 )

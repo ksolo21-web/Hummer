@@ -50,14 +50,12 @@ class FileProjectRepository(context: Context) : ProjectRepository {
             lessonId = lessonId,
         )
         write(project)
-        refresh()
         project
     }
 
     override suspend fun save(project: KreativProject): KreativProject = withContext(Dispatchers.IO) {
         val saved = project.copy(updatedAt = System.currentTimeMillis())
         write(saved)
-        refresh()
         saved
     }
 
@@ -75,36 +73,50 @@ class FileProjectRepository(context: Context) : ProjectRepository {
         val original = get(projectId) ?: return@withContext null
         val copy = original.copy(
             id = java.util.UUID.randomUUID().toString(),
+            cloudRevision = null,
+            syncState = com.kreativstudio.app.model.SyncState.LOCAL_ONLY,
             title = "${original.title} Copy",
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
         )
         write(copy)
-        refresh()
         copy
     }
 
     override suspend fun importJson(raw: String): KreativProject = withContext(Dispatchers.IO) {
         val parsed = json.decodeFromString<KreativProject>(raw)
+        require(parsed.widthPx in 1..8192 && parsed.heightPx in 1..8192 &&
+            parsed.layers.isNotEmpty() && parsed.layers.any { it.id == parsed.activeLayerId } &&
+            parsed.layers.distinctBy { it.id }.size == parsed.layers.size) { "Invalid project size or layer stack." }
         val imported = parsed.copy(
             id = java.util.UUID.randomUUID().toString(),
+            cloudRevision = null,
+            syncState = com.kreativstudio.app.model.SyncState.LOCAL_ONLY,
             title = parsed.title.ifBlank { "Imported Artwork" },
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
         )
         write(imported)
-        refresh()
         imported
     }
 
     override fun encode(project: KreativProject): String = json.encodeToString(project)
 
+    @Synchronized
     private fun write(project: KreativProject) {
         val target = File(root, "${project.id}.kreativ.json")
-        val temp = File(root, "${project.id}.tmp")
-        temp.writeText(json.encodeToString(project))
-        if (!temp.renameTo(target)) {
-            target.writeText(temp.readText())
+        require(target.parentFile == root)
+        val temp = File.createTempFile("artwork-", ".tmp", root)
+        try {
+            temp.outputStream().use { stream ->
+                stream.write(json.encodeToString(project).encodeToByteArray())
+                stream.fd.sync()
+            }
+            // Never truncate an existing painting to recover from a failed rename.
+            java.nio.file.Files.move(temp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            state.value = (listOf(project) + state.value.filterNot { it.id == project.id }).sortedByDescending { it.updatedAt }
+        } finally {
             temp.delete()
         }
     }

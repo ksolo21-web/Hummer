@@ -54,6 +54,7 @@ fun AdaptiveCanvasArea(
     modifier: Modifier = Modifier,
     viewportInsets: CanvasViewportInsets = CanvasViewportInsets(),
     onTextPlacement: (StrokePoint) -> Unit,
+    surround: Int = AndroidColor.rgb(18,14,24),
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -72,7 +73,7 @@ fun AdaptiveCanvasArea(
                     frame.onCanvasFailure = viewModel::showMessage
                     frame.canvasView.onElementsFinished = viewModel::addElements
                     frame.canvasView.onEraseGesture = viewModel::erase
-                    frame.canvasView.onFillRequested = viewModel::fillBackground
+                    frame.canvasView.onFillRequested = viewModel::fillRegion
                     frame.canvasView.onTextPlacementRequested = onTextPlacement
                     frame.canvasView.onElementTransformed = viewModel::transformElement
                     frame.canvasView.onInputStatus = { viewModel.inputStatus = it }
@@ -82,6 +83,8 @@ fun AdaptiveCanvasArea(
                 controller.frame = frame
                 runCatching {
                     frame.canvasView.project = project
+                    frame.canvasView.surround = surround
+                    frame.canvasView.rulerAngle = settings.rulerAngle
                     frame.canvasView.activeTool = viewModel.activeTool
                     frame.canvasView.activeColorArgb = viewModel.activeColorArgb
                     frame.canvasView.brushWidth = viewModel.brushWidth

@@ -212,7 +212,7 @@ private fun FramedStudio(viewModel: KreativViewModel) {
                             safeFrame.onCanvasFailure = viewModel::showMessage
                             safeFrame.canvasView.onElementsFinished = viewModel::addElements
                             safeFrame.canvasView.onEraseGesture = viewModel::erase
-                            safeFrame.canvasView.onFillRequested = viewModel::fillBackground
+                            safeFrame.canvasView.onFillRequested = viewModel::fillRegion
                             safeFrame.canvasView.onTextPlacementRequested = { textPoint = it }
                             safeFrame.canvasView.onElementTransformed = viewModel::transformElement
                             safeFrame.canvasView.onInputStatus = { viewModel.inputStatus = it }

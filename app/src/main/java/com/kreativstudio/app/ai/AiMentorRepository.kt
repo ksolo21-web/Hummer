@@ -238,7 +238,7 @@ class AiMentorRepository(private val firebaseReady: Boolean) {
         val model = Firebase.ai(backend = GenerativeBackend.googleAI())
             .generativeModel(
                 modelName = BuildConfig.FIREBASE_AI_MODEL,
-                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE),
+                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE),
             )
         val response = model.generateContent(mentorPrompt(prompt, project))
         val text = response.text?.trim().orEmpty().ifBlank {

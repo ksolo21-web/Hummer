@@ -65,6 +65,17 @@ data class CanvasElement(
     val opacity: Float = 1f,
     val stabilization: Float = 0.25f,
     val text: String? = null,
+    val font: String = "sans-serif",
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val tracking: Float = 0f,
+    val leading: Float = 1f,
+    val rotation: Float = 0f,
+    val raster: String? = null,
+    val saturation: Float = 1f,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val scale: Float = 1f,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
@@ -121,10 +132,12 @@ data class KreativProject(
     val elements: List<CanvasElement> = emptyList(),
     val attachments: List<ProjectAttachment> = emptyList(),
     val journal: List<JournalEntry> = emptyList(),
+    val swatches: List<Long> = emptyList(),
     val brushPresets: List<BrushPreset> = defaultBrushPresets(),
     val lessonId: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    val cloudRevision: String? = null,
     val syncState: SyncState = SyncState.LOCAL_ONLY,
 )
 
@@ -199,6 +212,9 @@ enum class AiProcessingMode { ON_DEVICE, CLOUD, HYBRID }
 
 @Serializable
 data class AppSettings(
+    val neutralSurround: Boolean = false,
+    val rulerAngle: Int? = null,
+    val workspace: String = "Moonstone",
     val themeId: StudioThemeId = StudioThemeId.ROYAL_OWL,
     val highContrastText: Boolean = true,
     val textScale: Float = 1f,

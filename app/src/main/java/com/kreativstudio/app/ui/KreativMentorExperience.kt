@@ -367,18 +367,10 @@ private fun MentorHero(project: KreativProject?, localFirst: Boolean) {
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(if (localFirst) "Local-first" else "Cloud-first") },
-                            leadingIcon = { Icon(Icons.Default.CloudSync, null, Modifier.size(18.dp)) },
-                        )
+                        Text(if (localFirst) "On-device only" else "Cloud enabled")
                     }
                     item {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(project?.title ?: "No canvas open") },
-                            leadingIcon = { Icon(Icons.Default.Brush, null, Modifier.size(18.dp)) },
-                        )
+                        Text(project?.title ?: "No canvas open")
                     }
                 }
             }
@@ -670,7 +662,7 @@ private fun MentorResponseCard(advice: AiAdvice, onPractice: () -> Unit, onFollo
                     Text("Mentor response", style = MaterialTheme.typography.labelLarge, color = tokens.gold)
                     Text(advice.title, style = MaterialTheme.typography.headlineMedium)
                 }
-                AssistChip(onClick = {}, label = { Text(advice.processingMode.mentorLabel()) })
+                Text(advice.processingMode.mentorLabel())
             }
             Text(advice.explanation, style = MaterialTheme.typography.bodyLarge)
             HorizontalDivider()

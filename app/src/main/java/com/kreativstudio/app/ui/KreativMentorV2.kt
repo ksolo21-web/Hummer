@@ -304,7 +304,7 @@ private fun MentorBusyCard() {
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Rendering the artwork and asking the local-first multimodal Mentor. The answer will appear directly below this card.")
+            Text("Rendering the artwork and asking Mentor. The answer will appear directly below this card.")
         }
     }
 }
@@ -314,11 +314,7 @@ private fun MentorV2Response(result: CanvasMentorResult) {
     ElevatedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(result.title, style = MaterialTheme.typography.headlineSmall)
-            AssistChip(
-                onClick = {},
-                label = { Text(result.sourceLabel) },
-                leadingIcon = { Icon(if (result.sawCanvas) Icons.Default.CheckCircle else Icons.Default.Cloud, null, Modifier.size(18.dp)) },
-            )
+            Text(result.sourceLabel)
             Text(result.explanation, style = MaterialTheme.typography.bodyLarge)
             HorizontalDivider()
             Text("Next actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -363,7 +359,7 @@ private fun MentorDeviceStatus(
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Mentor engine", style = MaterialTheme.typography.titleLarge)
-            AssistChip(onClick = {}, label = { Text(if (localFirst) "Local-first" else "Cloud-first") })
+            Text(if (localFirst) "On-device only" else "Cloud enabled")
             Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f)) {

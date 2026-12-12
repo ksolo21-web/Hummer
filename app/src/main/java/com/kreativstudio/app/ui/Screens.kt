@@ -112,6 +112,7 @@ fun HomeScreen(viewModel: KreativViewModel, user: AppUser) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importProject(uri)
     }
+    val studioContext = androidx.compose.ui.platform.LocalContext.current
     val tokens = LocalKreativTokens.current
 
     LazyColumn(
@@ -150,6 +151,9 @@ fun HomeScreen(viewModel: KreativViewModel, user: AppUser) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 QuickAction("New canvas", Icons.Default.Add, tokens.glow) { newProject = true }
+                QuickAction("Wildflower", Icons.Default.Brush, tokens.gold) {
+                    viewModel.openSample(studioContext)
+                }
                 QuickAction("Import project", Icons.Default.FolderOpen, tokens.gold) {
                     importLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
                 }
@@ -419,8 +423,8 @@ private fun LessonCard(lesson: Lesson, completed: Int, onStart: () -> Unit) {
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = {}, label = { Text("${lesson.minutes} min") })
-                if (lesson.offlineAvailable) AssistChip(onClick = {}, label = { Text("Available offline") })
+                Text("${lesson.minutes} min")
+                if (lesson.offlineAvailable) Text("Available offline")
             }
             LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             Text("$completed of ${lesson.steps.size} checkpoints • Difficulty ${lesson.difficulty}/5", style = MaterialTheme.typography.bodyMedium)
@@ -501,7 +505,7 @@ fun MentorScreen(viewModel: KreativViewModel) {
                         Column(Modifier.weight(1f)) {
                             Text("Ask about your art", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                if (settings.aiLocalFirst) "Local-first coaching is active." else "Cloud coaching is active when Firebase AI is configured.",
+                                if (settings.aiLocalFirst) "On-device coaching is active." else "Cloud coaching is active when Firebase AI is configured.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -583,7 +587,7 @@ fun MentorScreen(viewModel: KreativViewModel) {
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(advice.title, style = MaterialTheme.typography.headlineMedium)
-                        AssistChip(onClick = {}, label = { Text(advice.processingMode.label()) })
+                        Text(advice.processingMode.label())
                         Text(advice.explanation, style = MaterialTheme.typography.bodyLarge)
                         HorizontalDivider()
                         advice.actions.forEachIndexed { index, action ->
@@ -650,7 +654,7 @@ fun SettingsScreen(viewModel: KreativViewModel, user: AppUser) {
         }
         item {
             SettingsSection("AI and privacy") {
-                SettingSwitch("Local AI first", "Use offline coaching before requesting cloud intelligence.", settings.aiLocalFirst) { value -> viewModel.updateSettings { it.copy(aiLocalFirst = value) } }
+                SettingSwitch("On-device Mentor only", "Keep requests on this device. Turning this off allows cloud analysis of prompts and artwork.", settings.aiLocalFirst) { value -> viewModel.updateSettings { it.copy(aiLocalFirst = value) } }
                 Text("Online AI changes are preview-only and must never overwrite artwork silently.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -658,7 +662,7 @@ fun SettingsScreen(viewModel: KreativViewModel, user: AppUser) {
             SettingsSection("Account and cloud") {
                 Text(user.displayName, style = MaterialTheme.typography.titleLarge)
                 user.email?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                AssistChip(onClick = {}, label = { Text(if (user.isOliviaOwner) "Olivia owner profile" else if (user.isLocalPreview) "Local preview" else "Google account") }, leadingIcon = { Icon(Icons.Default.Lock, null) })
+                Text(if (user.isOliviaOwner) "Olivia owner profile" else if (user.isLocalPreview) "Local preview" else "Google account")
                 Text(
                     if (viewModel.isGoogleConfigured) "Google Credential Manager and Firebase Authentication are configured."
                     else "The sign-in implementation is present; private Firebase/OAuth values are intentionally not embedded in source control.",

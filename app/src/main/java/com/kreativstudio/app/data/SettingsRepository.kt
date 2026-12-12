@@ -16,6 +16,9 @@ private val Context.dataStore by preferencesDataStore(name = "kreativ_settings")
 
 class SettingsRepository(private val context: Context) {
     private object Keys {
+        val neutral = booleanPreferencesKey("neutral")
+        val ruler = intPreferencesKey("ruler")
+        val workspace = stringPreferencesKey("workspace")
         val theme = stringPreferencesKey("theme")
         val highContrast = booleanPreferencesKey("high_contrast")
         val textScale = floatPreferencesKey("text_scale")
@@ -36,6 +39,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         context.dataStore.edit { prefs ->
             val updated = transform(fromPreferences(prefs))
+            prefs[Keys.neutral] = updated.neutralSurround
+            prefs[Keys.ruler] = updated.rulerAngle ?: -1
+            prefs[Keys.workspace] = updated.workspace
             prefs[Keys.theme] = updated.themeId.name
             prefs[Keys.highContrast] = updated.highContrastText
             prefs[Keys.textScale] = updated.textScale
@@ -53,6 +59,9 @@ class SettingsRepository(private val context: Context) {
     }
 
     private fun fromPreferences(prefs: androidx.datastore.preferences.core.Preferences): AppSettings = AppSettings(
+        neutralSurround = prefs[Keys.neutral] ?: false,
+        rulerAngle = prefs[Keys.ruler]?.takeIf { it in 0..180 },
+        workspace = prefs[Keys.workspace] ?: "Moonstone",
         themeId = runCatching { StudioThemeId.valueOf(prefs[Keys.theme] ?: StudioThemeId.ROYAL_OWL.name) }
             .getOrDefault(StudioThemeId.ROYAL_OWL),
         highContrastText = prefs[Keys.highContrast] ?: true,

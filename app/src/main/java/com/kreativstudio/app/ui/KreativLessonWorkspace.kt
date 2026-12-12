@@ -348,10 +348,10 @@ private fun LessonInstructionPanel(
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         step.recommendedTool?.let { tool ->
-                            item { AssistChip(onClick = {}, label = { Text("Tool: ${tool.name.lowercase().replaceFirstChar(Char::uppercase)}") }) }
+                            item { Text("Tool: ${tool.name.lowercase().replaceFirstChar(Char::uppercase)}") }
                         }
                         step.recommendedBrushWidth?.let { width ->
-                            item { AssistChip(onClick = {}, label = { Text("Brush: ${width.toInt()} px") }) }
+                            item { Text("Brush: ${width.toInt()} px") }
                         }
                     }
                 }
@@ -418,7 +418,7 @@ private fun LessonInstructionPanel(
                     ElevatedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(result.title, style = MaterialTheme.typography.titleLarge)
-                            AssistChip(onClick = {}, label = { Text(result.sourceLabel) })
+                            Text(result.sourceLabel)
                             Surface(
                                 color = if (result.mastery == LessonMastery.READY_TO_ADVANCE) {
                                     MaterialTheme.colorScheme.primaryContainer

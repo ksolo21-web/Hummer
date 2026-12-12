@@ -34,7 +34,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.ArrayDeque
 import java.util.UUID
-import kotlin.math.hypot
+import com.kreativstudio.app.ui.canvas.asMark
+import com.kreativstudio.app.ui.canvas.region
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.runtime.mutableStateListOf
 
 enum class StudioScreen { HOME, STUDIO, LESSONS, GALLERY, MENTOR, SETTINGS }
 
@@ -56,10 +62,10 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
         private set
     var currentProject by mutableStateOf<KreativProject?>(null)
         private set
-    var activeTool by mutableStateOf(ToolType.PENCIL)
-    var activeColorArgb by mutableStateOf(0xFF2A2037L)
-    var brushWidth by mutableFloatStateOf(10f)
-    var brushOpacity by mutableFloatStateOf(1f)
+    var activeTool by mutableStateOf(ToolType.WATERCOLOR)
+    var activeColorArgb by mutableStateOf(0xFF065954L)
+    var brushWidth by mutableFloatStateOf(32f)
+    var brushOpacity by mutableFloatStateOf(.8f)
     var stabilization by mutableFloatStateOf(.25f)
     var selectedLessonId by mutableStateOf<String?>(null)
         private set
@@ -77,8 +83,14 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
     var inputStatus by mutableStateOf("Touch precision mode")
     var replayProgress by mutableFloatStateOf(1f)
 
-    private val undoStack = ArrayDeque<KreativProject>()
-    private val redoStack = ArrayDeque<KreativProject>()
+    var fillTolerance by mutableFloatStateOf(15f)
+    private val saves = Mutex()
+    var localState by mutableStateOf("Saved locally")
+        private set
+    private val undoStack = mutableStateListOf<KreativProject>()
+    val canUndo get() = undoStack.isNotEmpty()
+    val canRedo get() = redoStack.isNotEmpty()
+    private val redoStack = mutableStateListOf<KreativProject>()
     private var autosaveJob: Job? = null
 
     init {
@@ -103,7 +115,7 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
 
     fun useOliviaPreview() {
         container.authRepository.useOliviaPreview()
-        message = "Olivia's Royal Owl studio is ready."
+        message = "Olivia's studio is ready."
     }
 
     fun useGuestStudio() {
@@ -133,6 +145,31 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
             cloudAccessAvailable = false
             currentProject = null
             screen = StudioScreen.HOME
+        }
+    }
+
+    fun openSample(context: Context) {
+        if (isBusy) return
+        viewModelScope.launch {
+            isBusy = true
+            try {
+                val sample = withContext(Dispatchers.IO) {
+                    val image = context.assets.open("Wildflower.png").use {
+                        android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP)
+                    }
+                    val base = CanvasLayer(name = "Wildflower", isLocked = true)
+                    val paint = CanvasLayer(name = "Paint")
+                    val art = CanvasElement(layerId = base.id, tool = ToolType.FILL,
+                        points = listOf(StrokePoint(0f,0f), StrokePoint(1729f,910f)),
+                        width = 1f, colorArgb = 0L, raster = image)
+                    KreativProject(title = "Wildflower", widthPx = 1729, heightPx = 910,
+                        layers = listOf(base,paint), activeLayerId = paint.id, elements = listOf(art))
+                }
+                openProjectInternal(container.projectRepository.save(sample))
+                screen = StudioScreen.STUDIO
+            } catch (e: Exception) {
+                showMessage("Could not open the study. Check available storage.")
+            } finally { isBusy = false }
         }
     }
 
@@ -189,18 +226,20 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
 
     fun addElements(elements: List<CanvasElement>) {
         val project = currentProject ?: return
-        if (project.layers.firstOrNull { it.id == project.activeLayerId }?.isLocked == true) {
-            message = "That layer is locked."
+        if (project.layers.none { it.id == project.activeLayerId && it.isVisible && !it.isLocked }) {
+            message = "Choose a visible, unlocked layer."
             return
         }
-        changeProject { it.copy(elements = it.elements + elements) }
+        if (elements.firstOrNull()?.tool == ToolType.SMUDGE) {
+            preparePixels(false) { com.kreativstudio.app.ui.canvas.draggedPaint(it,elements) }
+        } else changeProject { it.copy(elements = it.elements + elements) }
     }
 
     fun addText(text: String, at: StrokePoint) {
         val project = currentProject ?: return
         if (text.isBlank()) return
-        if (project.layers.firstOrNull { it.id == project.activeLayerId }?.isLocked == true) {
-            message = "That layer is locked."
+        if (project.layers.none { it.id == project.activeLayerId && it.isVisible && !it.isLocked }) {
+            message = "Choose a visible, unlocked layer."
             return
         }
         val element = CanvasElement(
@@ -220,7 +259,7 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
         val project = currentProject ?: return
         val layer = project.layers.firstOrNull { it.id == updated.layerId } ?: return
         if (layer.isLocked) {
-            message = "That layer is locked."
+            message = "Choose a visible, unlocked layer."
             return
         }
         changeProject { current ->
@@ -229,38 +268,87 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
     }
 
     fun erase(points: List<StrokePoint>, width: Float) {
+        val layer = currentProject?.activeLayerId ?: return
+        addElements(listOf(CanvasElement(layerId = layer, tool = ToolType.ERASER,
+            points = points, colorArgb = 0xff000000, width = width, opacity = brushOpacity)))
+    }
+
+    private fun preparePixels(newLayer: Boolean, work: (KreativProject) -> CanvasElement) {
         val project = currentProject ?: return
-        if (project.layers.firstOrNull { it.id == project.activeLayerId }?.isLocked == true) {
-            message = "That layer is locked."
-            return
+        if (isBusy) return showMessage("Finish the active operation first.")
+        viewModelScope.launch {
+            isBusy = true
+            try {
+                val mark = withContext(Dispatchers.Default) { work(project) }
+                if (currentProject != project) return@launch showMessage("Canvas changed. Please try again.")
+                if (newLayer) {
+                    val layer = CanvasLayer(name = "Photo")
+                    changeProject { it.copy(layers = it.layers + layer, activeLayerId = layer.id,
+                        elements = it.elements + mark.copy(layerId = layer.id)) }
+                } else addElements(listOf(mark))
+            } catch (e: Exception) {
+                showMessage(e.message ?: "Image operation failed.")
+            } finally { isBusy = false }
         }
-        changeProject { project ->
-            if (points.isEmpty()) return@changeProject project
-            val radius = width * 1.25f
-            val kept = project.elements.filterNot { element ->
-                element.layerId == project.activeLayerId && element.points.any { ep ->
-                    points.any { eraser ->
-                        hypot((ep.x - eraser.x).toDouble(), (ep.y - eraser.y).toDouble()) <= radius
-                    }
-                }
-            }
-            project.copy(elements = kept)
+    }
+
+    fun fillRegion(point: StrokePoint) {
+        val color = activeColorArgb.toInt()
+        val opacity = brushOpacity
+        val tolerance = fillTolerance.toInt()
+        preparePixels(false) { region(it, point, color, opacity, tolerance) }
+    }
+
+    fun placePhoto(context: Context, uri: Uri) = preparePixels(true) { p ->
+        val src = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+        val bitmap = android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val size = info.size
+            val scale = minOf(1f, 2048f / maxOf(size.width, size.height))
+            decoder.setTargetSize((size.width * scale).toInt().coerceAtLeast(1), (size.height * scale).toInt().coerceAtLeast(1))
         }
+        try { bitmap.asMark(p) } finally { bitmap.recycle() }
+    }
+
+    fun swatch(color: Long) = changeProject {
+        it.copy(swatches = if (color in it.swatches) it.swatches - color else it.swatches + color)
+    }
+
+    fun updateLayer(layer: CanvasLayer) = changeProject { p ->
+        p.copy(layers = p.layers.map { if (it.id == layer.id) layer else it })
+    }
+
+    fun reorderLayer(delta: Int) = changeProject { p ->
+        val layers = p.layers.toMutableList()
+        val i = layers.indexOfFirst { it.id == p.activeLayerId }
+        if (i !in layers.indices || i+delta !in layers.indices) return@changeProject p
+        layers.add(i+delta, layers.removeAt(i))
+        p.copy(layers = layers)
+    }
+
+    fun duplicateLayer() = changeProject { p ->
+        val i = p.layers.indexOfFirst { it.id == p.activeLayerId }
+        if (i < 0) return@changeProject p
+        val l = p.layers[i].copy(id = UUID.randomUUID().toString(), name = p.layers[i].name + " copy", isLocked = false)
+        val marks = p.elements.filter { it.layerId == p.activeLayerId }
+            .map { it.copy(id = UUID.randomUUID().toString(), layerId = l.id) }
+        p.copy(layers = p.layers.toMutableList().apply { add(i+1, l) },
+            activeLayerId = l.id, elements = p.elements + marks)
     }
 
     fun fillBackground(argb: Long) = changeProject { it.copy(backgroundArgb = argb) }
 
     fun undo() {
         if (undoStack.isEmpty()) return
-        currentProject?.let { redoStack.addLast(it) }
-        currentProject = undoStack.removeLast()
+        currentProject?.let { redoStack.add(it) }
+        currentProject = undoStack.removeAt(undoStack.lastIndex).copy(syncState = SyncState.PENDING, cloudRevision = currentProject?.cloudRevision)
         scheduleSave()
     }
 
     fun redo() {
         if (redoStack.isEmpty()) return
-        currentProject?.let { undoStack.addLast(it) }
-        currentProject = redoStack.removeLast()
+        currentProject?.let { undoStack.add(it) }
+        currentProject = redoStack.removeAt(redoStack.lastIndex).copy(syncState = SyncState.PENDING, cloudRevision = currentProject?.cloudRevision)
         scheduleSave()
     }
 
@@ -270,7 +358,11 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
     }
 
     fun selectLayer(layerId: String) {
-        currentProject = currentProject?.copy(activeLayerId = layerId)
+        val p = currentProject ?: return
+        if (p.layers.any { it.id == layerId } && p.activeLayerId != layerId) {
+            currentProject = p.copy(activeLayerId = layerId)
+            scheduleSave()
+        }
     }
 
     fun toggleLayerVisibility(layerId: String) = changeProject { project ->
@@ -282,7 +374,7 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
     }
 
     fun deleteLayer(layerId: String) = changeProject { project ->
-        if (project.layers.size <= 1) return@changeProject project
+        if (project.layers.any { it.id == layerId && it.isLocked } || project.layers.size <= 1) return@changeProject project
         val layers = project.layers.filterNot { it.id == layerId }
         project.copy(
             layers = layers,
@@ -421,9 +513,12 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
             container.cloudSyncRepository.upload(project)
                 .onSuccess { synced ->
                     cloudAccessAvailable = true
-                    currentProject = container.projectRepository.save(synced)
+                    if (currentProject === project) {
+                        currentProject = synced
+                        saveNow()
+                    }
                     backupUserState()
-                    message = "Project safely synced."
+                    message = "Snapshot synced. Later edits stay local until the next sync."
                 }
                 .onFailure {
                     cloudAccessAvailable = false
@@ -445,10 +540,15 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
         viewModelScope.launch {
             isBusy = true
             runCatching {
-                projects.value.forEach { project ->
+                projects.value.forEach { saved ->
+                    val project = currentProject?.takeIf { it.id == saved.id } ?: saved
                     val synced = container.cloudSyncRepository.upload(project).getOrThrow()
-                    val saved = container.projectRepository.save(synced)
-                    if (currentProject?.id == saved.id) currentProject = saved
+                    if (currentProject === project) {
+                        currentProject = synced
+                        persist(synced, false)
+                    } else if (currentProject?.id != saved.id && container.projectRepository.get(saved.id) == saved) {
+                        container.projectRepository.save(synced)
+                    }
                 }
                 backupUserState()
             }.onSuccess {
@@ -463,10 +563,21 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
     }
 
     fun saveNow() {
+        autosaveJob?.cancel()
         val project = currentProject ?: return
-        viewModelScope.launch {
-            currentProject = container.projectRepository.save(project)
-            message = "Saved locally."
+        viewModelScope.launch { persist(project, true) }
+    }
+
+    private suspend fun persist(snapshot: KreativProject, explicit: Boolean) = saves.withLock {
+        try {
+            container.projectRepository.save(snapshot)
+            if (currentProject === snapshot) localState = "Saved locally"
+            if (explicit) message = "Saved locally."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (currentProject === snapshot) localState = "Save failed"
+            message = "Could not save. Check storage and retry or export a copy."
         }
     }
 
@@ -509,8 +620,8 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         viewModelScope.launch {
-            val updated = transform(settings.value)
-            container.settingsRepository.update { updated }
+            var updated = settings.value
+            container.settingsRepository.update { current -> transform(current).also { updated = it } }
             if (isCloudConfigured && cloudAccessAvailable) {
                 container.cloudSyncRepository.backupUserState(updated, lessonProgress.value)
                     .onFailure { cloudAccessAvailable = false }
@@ -548,8 +659,15 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
         }
         restoredProjects.forEach { remote ->
             val local = container.projectRepository.get(remote.id)
-            if (local == null || remote.updatedAt > local.updatedAt) {
+            if (local == null || (local.syncState == SyncState.SYNCED && remote.cloudRevision != local.cloudRevision)) {
                 container.projectRepository.save(remote.copy(syncState = SyncState.SYNCED))
+            } else if (local.syncState != SyncState.SYNCED && remote.cloudRevision != local.cloudRevision) {
+                val copyId = UUID.nameUUIDFromBytes("cloud:${remote.id}:${remote.cloudRevision}".toByteArray()).toString()
+                if (container.projectRepository.get(copyId) == null) {
+                    container.projectRepository.save(remote.copy(id = copyId, title = remote.title + " (cloud copy)",
+                        cloudRevision = null, syncState = SyncState.LOCAL_ONLY))
+                }
+                message = "Both versions were kept in Gallery."
             }
         }
         cloudState?.let { restoredState ->
@@ -587,6 +705,7 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
             " Your work remains safely stored on this device."
 
     private fun openProjectInternal(project: KreativProject) {
+        localState = "Saved locally"
         currentProject = project
         selectedLessonId = project.lessonId
         lessonStepIndex = project.lessonId?.let { lessonId ->
@@ -603,8 +722,8 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
         val before = currentProject ?: return
         val after = transform(before)
         if (after == before) return
-        undoStack.addLast(before)
-        while (undoStack.size > 80) undoStack.removeFirst()
+        undoStack.add(before)
+        while (undoStack.size > 80) undoStack.removeAt(0)
         redoStack.clear()
         currentProject = after.copy(syncState = SyncState.PENDING, updatedAt = System.currentTimeMillis())
         scheduleSave()
@@ -613,9 +732,10 @@ class KreativViewModel(private val container: KreativContainer) : ViewModel() {
     private fun scheduleSave() {
         autosaveJob?.cancel()
         val project = currentProject ?: return
+        localState = "Unsaved changes"
         autosaveJob = viewModelScope.launch {
             delay(settings.value.autosaveSeconds.coerceIn(2, 60) * 1000L)
-            currentProject = container.projectRepository.save(currentProject ?: project)
+            persist(project, false)
         }
     }
 

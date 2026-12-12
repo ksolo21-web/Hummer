@@ -40,7 +40,7 @@ object CanvasAwareMentorEngine {
             val model = if (preferOnDevice) {
                 Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
                     modelName = BuildConfig.FIREBASE_AI_MODEL,
-                    onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE),
+                    onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE),
                 )
             } else {
                 Firebase.ai(backend = GenerativeBackend.googleAI())
@@ -70,7 +70,7 @@ object CanvasAwareMentorEngine {
                         "Compare the result at full size and thumbnail size.",
                         "Ask the Mentor to re-check the updated canvas.",
                     ),
-                    sourceLabel = if (preferOnDevice) "Private local-first multimodal analysis" else "Cloud multimodal analysis",
+                    sourceLabel = if (preferOnDevice) "On-device analysis" else "Cloud multimodal analysis",
                     sawCanvas = bitmap != null,
                     mastery = mastery,
                 )

@@ -17,8 +17,9 @@ android {
         applicationId = "com.kreativstudio.app"
         minSdk = 28
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.1.10"
+        manifestPlaceholders["studioLabel"] = "@string/app_name"
+        versionCode = 11
+        versionName = "0.1.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -42,6 +43,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     signingConfigs {
@@ -56,6 +58,11 @@ android {
     buildTypes {
         debug {
             versionNameSuffix = "-dev"
+            if (project.hasProperty("moonstonePreview")) {
+                applicationIdSuffix = ".moonstone"
+                resValue("string", "studio_label", "KREATIV Moonstone")
+                manifestPlaceholders["studioLabel"] = "@string/studio_label"
+            }
         }
         create("privateAlpha") {
             initWith(getByName("debug"))
@@ -141,6 +148,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     "privateAlphaImplementation"("androidx.compose.ui:ui-tooling")
 
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

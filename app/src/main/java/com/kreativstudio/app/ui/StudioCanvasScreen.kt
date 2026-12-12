@@ -339,7 +339,7 @@ private fun StudioTopBar(
         OutlinedButton(onClick = onExportProject) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(5.dp)); Text("Project") }
         OutlinedButton(onClick = onExportPng) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(5.dp)); Text("PNG") }
         CloudStateBadge(project.syncState == SyncState.SYNCED)
-        AssistChip(onClick = {}, label = { Text(viewModel.inputStatus) })
+        Text(viewModel.inputStatus)
     }
 }
 
@@ -359,7 +359,7 @@ private fun CanvasHost(
                 onView(view)
                 view.onElementsFinished = viewModel::addElements
                 view.onEraseGesture = viewModel::erase
-                view.onFillRequested = viewModel::fillBackground
+                view.onFillRequested = viewModel::fillRegion
                 view.onTextPlacementRequested = onTextPlacement
                 view.onElementTransformed = viewModel::transformElement
                 view.onInputStatus = { viewModel.inputStatus = it }
@@ -692,7 +692,7 @@ private fun LessonInspector(viewModel: KreativViewModel, project: KreativProject
     }
     val step = lesson.steps[viewModel.lessonStepIndex.coerceIn(0, lesson.steps.lastIndex)]
     Text(lesson.title, style = MaterialTheme.typography.headlineMedium)
-    AssistChip(onClick = {}, label = { Text("Step ${viewModel.lessonStepIndex + 1} of ${lesson.steps.size}") })
+    Text("Step ${viewModel.lessonStepIndex + 1} of ${lesson.steps.size}")
     Text(step.title, style = MaterialTheme.typography.titleLarge)
     Text(step.instruction, style = MaterialTheme.typography.bodyLarge)
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
