@@ -43,7 +43,7 @@ class AuthRepository(
             "This KREATIV build is missing its registered Firebase/OAuth configuration."
         }
         check(hasRegisteredGoogleSigningCertificate()) {
-            "This APK is signed with the wrong Android certificate. Install KREATIV 0.1.10 signed with the original Firebase-registered private-alpha key."
+            "This APK is signed with the wrong Android certificate. Use the private-alpha build signed with the registered KREATIV certificate."
         }
 
         val result = requestGoogleCredential(activity)
@@ -62,8 +62,7 @@ class AuthRepository(
         val message = error.message.orEmpty()
         if (
             "DEVELOPER_ERROR" in message ||
-            "10:" in message ||
-            "configuration" in message.lowercase()
+            message.startsWith("10:")
         ) {
             throw IllegalStateException(
                 "Google rejected this APK's registered package or signing certificate. Install the authenticated KREATIV private-alpha build signed with the Firebase-registered key.",

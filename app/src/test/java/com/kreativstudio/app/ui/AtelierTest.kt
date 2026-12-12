@@ -3,6 +3,7 @@ package com.kreativstudio.app.ui
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.kreativstudio.app.BuildConfig
 import com.kreativstudio.app.MainActivity
 import org.junit.*
 import org.junit.runner.RunWith
@@ -16,6 +17,19 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AtelierTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun googleSignInReflectsBuildConfiguration() {
+        if (BuildConfig.FIREBASE_API_KEY.isNotBlank() &&
+            BuildConfig.FIREBASE_APP_ID.isNotBlank() &&
+            BuildConfig.FIREBASE_PROJECT_ID.isNotBlank() &&
+            BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+        ) {
+            rule.onNodeWithText("Continue with Google").performScrollTo().assertIsEnabled()
+        } else {
+            rule.onNodeWithText("Google sign-in unavailable in this build").performScrollTo().assertIsNotEnabled()
+        }
+    }
 
     @Test
     fun oliviaPreviewToStudioAndBack() {

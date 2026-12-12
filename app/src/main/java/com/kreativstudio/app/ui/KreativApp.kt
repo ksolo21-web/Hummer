@@ -245,7 +245,7 @@ private fun WelcomeCopy(
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
             }
-            Text(if (googleConfigured) "Continue with Google" else "Google sign-in awaits private Firebase keys")
+            Text(if (googleConfigured) "Continue with Google" else "Google sign-in unavailable in this build")
         }
         Button(
             onClick = onOliviaPreview,
