@@ -88,34 +88,6 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
-      - name: Check private signing and Google access prerequisites
-        id: source
-        env:
-          KEYSTORE: ${{ secrets.KREATIV_PRIVATE_ALPHA_KEYSTORE_B64 }}
-          GOOGLE_SERVICE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MY_STUDY_COMPANION_ABC01 }}
-          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-          REQUESTED: ${{ inputs.auth_mode }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          missing=0
-          for name in KEYSTORE ORG_GRADLE_PROJECT_KREATIV_PRIVATE_ALPHA_STORE_PASSWORD ORG_GRADLE_PROJECT_KREATIV_PRIVATE_ALPHA_KEY_ALIAS ORG_GRADLE_PROJECT_KREATIV_PRIVATE_ALPHA_KEY_PASSWORD; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Missing private-alpha signing input $name"
-              missing=1
-            fi
-          done
-          if [[ "$REQUESTED" != service_account_json && -n "$PROVIDER" && -n "$ACCOUNT" ]]; then
-            echo 'mode=workload_identity' >> "$GITHUB_OUTPUT"
-          elif [[ "$REQUESTED" != workload_identity && -n "$GOOGLE_SERVICE" ]]; then
-            echo 'mode=service_account_json' >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT or the project-specific Firebase service account in my-study-companion-private."
-            missing=1
-          fi
-          exit "$missing"
-
       - name: Authenticate backend gate with service-account JSON
         id: auth_json
         if: ${{ steps.source.outputs.mode == 'service_account_json' }}
